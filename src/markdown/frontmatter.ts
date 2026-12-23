@@ -60,3 +60,9 @@ export function readScalar(frontmatter: string, key: string): string | undefined
   const unquoted = /^(['"])([\s\S]*)\1$/.exec(raw);
   return (unquoted ? unquoted[2]! : raw).trim() || undefined;
 }
+
+/** Whether `key` is in the frontmatter with no value at all, as `key:` alone on its line. */
+export function hasBlankScalar(frontmatter: string, key: string): boolean {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}[ \\t]*:[ \\t]*$`, 'm').test(frontmatter ?? '');
+}

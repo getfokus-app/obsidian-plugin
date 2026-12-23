@@ -14,18 +14,18 @@ describe('SyncEngine — push', () => {
   let ids: number;
   let routing: Record<string, string>;
 
-  const build = () =>
-    new SyncEngine({
-      vault,
-      fokus,
-      notify: new FakeNotify(),
-      data,
-      scope: () => ({ folders: ['Work'] }),
-      routing: () => routing,
-      syncTags: () => true,
-      now: () => new Date('2026-09-16T12:00:00.000Z'),
-      newId: () => `uid-${++ids}`,
-    });
+  const deps = () => ({
+    vault,
+    fokus,
+    notify: new FakeNotify(),
+    data,
+    scope: () => ({ folders: ['Work'] }),
+    routing: () => routing,
+    syncTags: () => true,
+    now: () => new Date('2026-09-16T12:00:00.000Z'),
+    newId: () => `uid-${++ids}`,
+  });
+  const build = () => new SyncEngine(deps());
 
   beforeEach(() => {
     vault = new FakeVault({ 'Work/note.md': '# Title\n\nBody.' });
@@ -143,6 +143,32 @@ describe('SyncEngine — push', () => {
     ])('skips %s', async (_label, path, outcome) => {
       vault.files[path] = 'x';
       expect((await build().pushFile(path)).outcome).toBe(outcome);
+    });
+
+    // #357: a note renamed inside the debounce leaves its old path queued. That path is gone,
+    // not broken: reading it threw, and the status bar stuck on "Fokus: failed".
+    it('skips a queued path whose file is no longer in the vault, without failing', async () => {
+      const result = await build().pushFile('Work/Untitled.md');
+
+      expect(result.outcome).toBe('skipped-missing');
+      expect(fokus.creates).toBe(0);
+    });
+
+    // #361: once a conflict copy carries `fokus-sync: false`, Obsidian shows the property as a
+    // tick box, and adding it to another note leaves `fokus-sync:` with no value. Only an explicit
+    // false opts out, so that note keeps syncing; the writer is told, once, how to stop it.
+    it('keeps syncing a note whose fokus-sync has no value, and says so once', async () => {
+      vault.files['Work/note.md'] = '---\nfokus-sync:\n---\n\n# Title';
+      const notify = new FakeNotify();
+      const engine = new SyncEngine({ ...deps(), notify });
+
+      expect((await engine.pushFile('Work/note.md')).outcome).toBe('adopted');
+      vault.files['Work/note.md'] += '\n\nEdited.';
+      await engine.pushFile('Work/note.md');
+
+      expect(notify.messages).toEqual([
+        'warn: note has an empty fokus-sync, so it keeps syncing. To stop it, run "Keep this note out of sync".',
+      ]);
     });
 
     it('skips a note that opted out, without touching it', async () => {

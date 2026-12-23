@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { canonicalBody } from '@/markdown/canonical';
-import { readScalar, reassemble, splitFrontmatter } from '@/markdown/frontmatter';
+import { hasBlankScalar, readScalar, reassemble, splitFrontmatter } from '@/markdown/frontmatter';
 import { sha256 } from '@/markdown/hash';
 
 describe('splitFrontmatter', () => {
@@ -49,6 +49,18 @@ describe('splitFrontmatter', () => {
 
   it('reassembles to just the body when there is no frontmatter', () => {
     expect(reassemble('', '# Title')).toBe('# Title');
+  });
+});
+
+describe('hasBlankScalar', () => {
+  it.each([
+    ['the key alone on its line', 'title: A\nfokus-sync:\nother: b', true],
+    ['the key with trailing spaces', 'fokus-sync:   ', true],
+    ['an explicit false', 'fokus-sync: false', false],
+    ['an absent key', 'title: A', false],
+    ['a value on the next line, which is another key', 'fokus-sync:x\nb:', false],
+  ])('%s', (_label, yaml, expected) => {
+    expect(hasBlankScalar(yaml, 'fokus-sync')).toBe(expected);
   });
 });
 

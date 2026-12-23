@@ -66,7 +66,9 @@ it survives renames, moves, a plugin reinstall, and the vault being opened on
 another machine. The plugin's own `data.json` is only a cache — delete it and the
 links rebuild from the frontmatter.
 
-Set `fokus-sync: false` in a note's frontmatter to keep it out of sync.
+Set `fokus-sync: false` in a note's frontmatter to keep it out of sync. The command
+**Keep this note out of sync** writes it for you. An empty `fokus-sync:` does not
+opt out, and the plugin says so.
 
 Duplicating a note copies its `fokus-id` too. The plugin notices, leaves the
 original alone, and gives the copy an id of its own — otherwise the two files
