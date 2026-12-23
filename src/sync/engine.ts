@@ -61,6 +61,7 @@ export interface PullResult {
 export type FileOutcome =
   | 'skipped-out-of-scope'
   | 'skipped-opted-out'
+  | 'skipped-missing'
   | 'unchanged'
   | 'adopted'
   | 'pushed'
@@ -550,6 +551,10 @@ export class SyncEngine {
     if (!isPathInScope(path, this.deps.scope())) {
       return { path, outcome: 'skipped-out-of-scope' };
     }
+
+    // A path queued before its file was renamed or removed (#357). The file is gone, not broken:
+    // its new path, if any, is queued too.
+    if (!(await this.deps.vault.exists(path))) return { path, outcome: 'skipped-missing' };
 
     try {
       const raw = await this.deps.vault.read(path);
