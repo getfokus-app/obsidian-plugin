@@ -145,6 +145,15 @@ describe('SyncEngine — push', () => {
       expect((await build().pushFile(path)).outcome).toBe(outcome);
     });
 
+    // #357: a note renamed inside the debounce leaves its old path queued. That path is gone,
+    // not broken: reading it threw, and the status bar stuck on "Fokus: failed".
+    it('skips a queued path whose file is no longer in the vault, without failing', async () => {
+      const result = await build().pushFile('Work/Untitled.md');
+
+      expect(result.outcome).toBe('skipped-missing');
+      expect(fokus.creates).toBe(0);
+    });
+
     it('skips a note that opted out, without touching it', async () => {
       vault.files['Work/note.md'] = '---\nfokus-sync: false\n---\n\n# Title';
 
