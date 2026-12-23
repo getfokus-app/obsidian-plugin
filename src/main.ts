@@ -10,7 +10,7 @@ import { TagsApi } from '@/api/taxonomy';
 import { UploadsApi } from '@/api/uploads';
 import { ObsidianSourceApi, WorkspacesApi } from '@/api/obsidian-source';
 import { FokusSettingTab } from '@/settings/settings-tab';
-import { isPathInScope } from '@/settings/scope';
+import { OPT_OUT_KEY, isPathInScope } from '@/settings/scope';
 import { PushResult, SyncEngine } from '@/sync/engine';
 import { ApiFokusPort } from '@/sync/fokus-port';
 import { PluginData, mirrorBelongsElsewhere, withDefaults } from '@/sync/state';
@@ -110,6 +110,19 @@ export default class FokusSyncPlugin extends Plugin {
       id: 'sync-whole-vault',
       name: 'Sync every note in the selected folders',
       callback: () => this.confirmFullSync(),
+    });
+
+    // #361: writes the opt-out itself. In a vault where Obsidian shows the property as a tick
+    // box, adding it by hand leaves it empty, and an empty one keeps the note syncing.
+    this.addCommand({
+      id: 'keep-note-out-of-sync',
+      name: 'Keep this note out of sync',
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== 'md') return false;
+        if (!checking) void this.keepOutOfSync(file);
+        return true;
+      },
     });
 
     // registerEvent, so listeners are torn down with the plugin rather than
@@ -307,6 +320,13 @@ export default class FokusSyncPlugin extends Plugin {
     this.persist();
     this.cancelFlush();
     this.flushTimer = window.setTimeout(() => void this.flush(), MODIFY_DEBOUNCE_MS);
+  }
+
+  private async keepOutOfSync(file: TFile): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+      frontmatter[OPT_OUT_KEY] = false;
+    });
+    new Notice(`${file.basename} stays out of sync. Its Fokus note is left as it is.`);
   }
 
   private async forget(file: TAbstractFile): Promise<void> {

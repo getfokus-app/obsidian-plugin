@@ -1,5 +1,5 @@
 import { canonicalBody } from '@/markdown/canonical';
-import { readScalar, reassemble, splitFrontmatter } from '@/markdown/frontmatter';
+import { hasBlankScalar, readScalar, reassemble, splitFrontmatter } from '@/markdown/frontmatter';
 import { sha256 } from '@/markdown/hash';
 import { findEmbeds, fromWire, mimeFor, toWire } from '@/markdown/attachments';
 import { collectTags, isInsideCode } from '@/markdown/tags';
@@ -563,6 +563,14 @@ export class SyncEngine {
       if (isOptedOut(readScalar(frontmatter, OPT_OUT_KEY))) {
         return { path, outcome: 'skipped-opted-out' };
       }
+      // Only an explicit false opts out, so an empty one keeps the note syncing; but in a vault
+      // where Obsidian shows the property as a tick box, an empty box looks like "off" (#361).
+      if (hasBlankScalar(frontmatter, OPT_OUT_KEY) && !this.warnedBlankOptOut.has(path)) {
+        this.warnedBlankOptOut.add(path);
+        this.deps.notify.warn(
+          `${this.deps.vault.basename(path)} has an empty ${OPT_OUT_KEY}, so it keeps syncing. To stop it, run "Keep this note out of sync".`,
+        );
+      }
 
       const tagNames = this.deps.syncTags() ? collectTags(frontmatter, body) : [];
       const attributes: Attributes = {
@@ -865,6 +873,8 @@ export class SyncEngine {
    */
   /** Path+embed pairs already reported this session, so a retry loop stays quiet. */
   private readonly warnedUploads = new Set<string>();
+  /** Notes already told that their empty opt-out does not opt them out (#361). */
+  private readonly warnedBlankOptOut = new Set<string>();
 
   private async entryFor(
     path: string,
