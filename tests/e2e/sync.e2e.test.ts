@@ -26,10 +26,10 @@ import { NodeVaultPort, nodeTransport } from './node-vault';
  * Everything else — the engine, the convergence loop, the wire format, the
  * server's normalisation — is exactly what runs in production.
  *
- * Needs the local backend (`cd backend && docker compose up -d`). Never point
+ * Needs the isolated e2e stack (`cd web && yarn e2e:stack:up`). Never point
  * FOKUS_API_URL at production: this creates and rewrites notes.
  */
-const API = process.env.FOKUS_API_URL ?? 'http://localhost:3000';
+const API = process.env.FOKUS_API_URL ?? 'http://localhost:3010';
 const CLIENT_ID = '5f2c1a90-3b4d-4e6f-8a7b-9c0d1e2f3a4b';
 const OTHER_CLIENT_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 
@@ -40,6 +40,7 @@ let uploadRequests = 0;
 let notes: NotesApi;
 let sourceId: string;
 let enginePort: _Port;
+let otherClient!: FokusClient;
 let fokusSideNotes!: NotesApi;
 let engineData!: PluginData;
 const notices: string[] = [];
@@ -56,29 +57,29 @@ beforeAll(async () => {
     headers: { 'x-client-id': CLIENT_ID },
   }).catch(() => null);
   if (!health?.ok) {
-    throw new Error(
-      `Fokus backend is not answering at ${API} — run: cd backend && docker compose up -d`,
-    );
+    throw new Error(`Fokus backend is not answering at ${API} — run: cd web && yarn e2e:stack:up`);
   }
 
   const anon = new FokusClient({ apiUrl: API, token: '', clientId: CLIENT_ID }, nodeTransport);
-  const email = `obsidian-e2e-${Date.now()}@example.com`;
-  // `POST /auth/register` allows 5 per 10 minutes PER IP, so running this suite
-  // a few times in a row fails here with a bare "HTTP 429" that looks like a
-  // product bug. Say what it actually is.
-  const registered = await anon.request<{
-    access: { token: string };
-    user: { _id: string };
-  }>('/auth/register', {
+  // `POST /auth/register` refuses scripts, so the account comes from the e2e stack's own route.
+  const provisioned = await fetch(`${API}/e2e/users`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-e2e-secret': process.env.E2E_SECRET ?? 'e2e-local-secret-0123456789',
+    },
+    body: JSON.stringify({ timezone: 'Europe/Berlin' }),
+  });
+  if (!provisioned.ok) {
+    throw new Error(
+      `No test account from ${API} (HTTP ${provisioned.status}) — run: cd web && yarn e2e:stack:up`,
+    );
+  }
+  const { email, password } = (await provisioned.json()) as { email: string; password: string };
+  const registered = await anon.request<{ access: { token: string } }>('/auth/sign-in', {
     method: 'POST',
     workspace: false,
-    body: {
-      firstName: 'Obsidian',
-      lastName: 'E2E',
-      email,
-      password: 'ObsidianE2E!1',
-      timezone: 'Europe/Berlin',
-    },
+    body: { email, password },
   });
 
   const client: FokusClient = new FokusClient(
@@ -131,7 +132,7 @@ beforeAll(async () => {
 
   // A second client id stands in for somebody editing the same note in the
   // Fokus web app — the backend keys its edit lock on exactly that header.
-  const otherClient = new FokusClient(
+  otherClient = new FokusClient(
     {
       apiUrl: API,
       token: registered.access.token,
@@ -523,3 +524,42 @@ describe.runIf(process.env.FOKUS_E2E === '1')('Wave 5 — attachments', () => {
     expect(after).not.toContain('/v1/uploads/content/');
   }, 120_000);
 });
+
+/**
+ * A bucket and tags chosen in Fokus stay (guide bug 214). The plugin sent the vault's own of both
+ * with every edit, so the next line typed in Obsidian took the note out of its bucket again.
+ */
+describe.runIf(process.env.FOKUS_E2E === '1')('what the user files in Fokus', () => {
+  it('keeps the bucket and the tag set in Fokus when the file is edited after', async () => {
+    const path = 'Work/kept.md';
+    await writeFile(join(vaultRoot, path), '---\ntags: [garden]\n---\n\n# Beds\n\nTulips.\n');
+    const { noteId } = await engine.pushFile(path);
+    await engine.releaseLock(path);
+    const vaultTag = tagIds(await notes.get(noteId!));
+    expect(vaultTag).toHaveLength(1);
+
+    const make = async (kind: 'buckets' | 'tags', body: object) =>
+      (
+        await otherClient.request<{ data: { _id: string } }>(`/v1/${kind}`, {
+          method: 'POST',
+          body,
+        })
+      ).data._id;
+    const bucket = await make('buckets', { title: 'Garden', color: '#16A34A' });
+    const seeds = await make('tags', { name: 'seeds' });
+    await fokusSideNotes.update(noteId!, { bucket, tags: [...vaultTag, seeds] });
+
+    const onDisk = await readFile(join(vaultRoot, path), 'utf8');
+    await writeFile(join(vaultRoot, path), `${onDisk}\nAnd roses.\n`);
+    await engine.pushFile(path);
+
+    const stored = await notes.get(noteId!);
+    expect(stored.content).toContain('And roses.');
+    expect(String(idOf((stored as { bucket?: string | { _id: string } }).bucket))).toBe(bucket);
+    expect(tagIds(stored).sort()).toEqual([...vaultTag, seeds].sort());
+  }, 60_000);
+});
+
+const idOf = (ref?: string | { _id: string } | null) => (typeof ref === 'object' ? ref?._id : ref);
+const tagIds = (note: { tags?: Array<string | { _id: string }> }) =>
+  (note.tags ?? []).map((tag) => idOf(tag)!);
