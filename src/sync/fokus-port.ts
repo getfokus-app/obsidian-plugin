@@ -49,7 +49,7 @@ export class ApiFokusPort implements FokusPort {
       // existing note can be real and still invisible to a search. Without this
       // the file failed permanently and silently every time.
       const noteId = adoptableNoteId(error);
-      if (noteId) return toRemote(await this.notes.get(noteId));
+      if (noteId) return { ...toRemote(await this.notes.get(noteId)), adopted: true };
       throw error;
     }
   }
@@ -85,10 +85,13 @@ export class ApiFokusPort implements FokusPort {
     return names.length ? await this.tags.resolve(names) : [];
   }
 
-  async tagIdsOf(id: string): Promise<string[]> {
+  async filedAs(id: string): Promise<{ tagIds: string[]; bucketId: string | null }> {
     try {
-      const { tags } = await this.notes.get(id);
-      return (tags ?? []).map((tag) => (typeof tag === 'string' ? tag : tag._id));
+      const { tags, bucket } = await this.notes.get(id);
+      return {
+        tagIds: (tags ?? []).map(idOf),
+        bucketId: bucket ? idOf(bucket) : null,
+      };
     } catch (error) {
       if (error instanceof FokusApiError && error.kind === 'not-found') {
         throw new NoteMissingError(id);
@@ -136,6 +139,8 @@ export class ApiFokusPort implements FokusPort {
     return found.length ? toRemote(found[0]!) : null;
   }
 }
+
+const idOf = (ref: string | { _id: string }) => (typeof ref === 'string' ? ref : ref._id);
 
 function toRemote(note: {
   _id: string;

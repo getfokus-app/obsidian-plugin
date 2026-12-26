@@ -106,24 +106,29 @@ describe('ApiFokusPort.create', () => {
   });
 });
 
-describe('ApiFokusPort.tagIdsOf', () => {
+describe('ApiFokusPort.filedAs', () => {
   const port = (get: () => Promise<unknown>) =>
     new ApiFokusPort({ get } as never, 'src1', noTags, noUploads);
 
-  /** The notes API answers with whole tags; a client may also see bare ids. */
-  it('reads the ids, whether the server sends tags or ids', async () => {
+  /** The notes API answers with whole tags and buckets; a client may also see bare ids. */
+  it('reads the ids, whether the server sends documents or ids', async () => {
     const tags = [{ _id: 't1', name: 'work' }, 't2'];
-    await expect(port(async () => ({ ...note('n1'), tags })).tagIdsOf('n1')).resolves.toEqual([
-      't1',
-      't2',
-    ]);
-    await expect(port(async () => note('n1')).tagIdsOf('n1')).resolves.toEqual([]);
+    const bucket = { _id: 'b1', title: 'Work' };
+    await expect(
+      port(async () => ({ ...note('n1'), tags, bucket })).filedAs('n1'),
+    ).resolves.toEqual({ tagIds: ['t1', 't2'], bucketId: 'b1' });
+    await expect(
+      port(async () => ({ ...note('n1'), bucket: 'b2' })).filedAs('n1'),
+    ).resolves.toEqual({ tagIds: [], bucketId: 'b2' });
+    await expect(
+      port(async () => ({ ...note('n1'), bucket: null })).filedAs('n1'),
+    ).resolves.toEqual({ tagIds: [], bucketId: null });
   });
 
   it('says the note is missing the way an update does', async () => {
     const gone = port(async () => {
       throw new FokusApiError('not-found', 404, 'gone');
     });
-    await expect(gone.tagIdsOf('n1')).rejects.toBeInstanceOf(NoteMissingError);
+    await expect(gone.filedAs('n1')).rejects.toBeInstanceOf(NoteMissingError);
   });
 });

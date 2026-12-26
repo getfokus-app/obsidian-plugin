@@ -842,18 +842,28 @@ export class SyncEngine {
     { tagIds, bucketId }: Attributes,
     entry?: MirrorEntry,
   ): Promise<{ tagIds?: string[]; bucketId?: string | null }> {
-    const changed: { tagIds?: string[]; bucketId?: string | null } = {};
-    if (bucketId !== (entry?.sentBucketId ?? null)) changed.bucketId = bucketId;
+    const sentTags = entry?.sentTagIds ?? [];
+    const added = tagIds?.filter((id) => !sentTags.includes(id)) ?? [];
+    const removed = tagIds ? sentTags.filter((id) => !tagIds.includes(id)) : [];
+    const sentBucket = entry?.sentBucketId;
+    const rebucketed = bucketId !== (sentBucket ?? null);
+    if (!added.length && !removed.length && !rebucketed) return {};
 
-    if (tagIds) {
-      const sent = entry?.sentTagIds ?? [];
-      const added = tagIds.filter((id) => !sent.includes(id));
-      const removed = sent.filter((id) => !tagIds.includes(id));
-      if (added.length || removed.length) {
-        const current = await this.deps.fokus.tagIdsOf(noteId);
-        const kept = current.filter((id) => !removed.includes(id));
-        changed.tagIds = [...new Set([...kept, ...added])];
-      }
+    const now = await this.deps.fokus.filedAs(noteId);
+    const changed: { tagIds?: string[]; bucketId?: string | null } = {};
+    if (added.length || removed.length) {
+      const kept = now.tagIds.filter((id) => !removed.includes(id));
+      changed.tagIds = [...new Set([...kept, ...added])];
+    }
+    if (rebucketed) {
+      // A folder newly mapped here, or a file moved into one, is this vault's say. Taking a
+      // bucket away is only for the one this vault set, and where what it set is not known (an
+      // older entry, or none) it fills an empty bucket and leaves any other.
+      const mayChange =
+        sentBucket === undefined
+          ? now.bucketId === null
+          : bucketId !== null || now.bucketId === sentBucket;
+      if (mayChange) changed.bucketId = bucketId;
     }
     return changed;
   }
@@ -894,7 +904,7 @@ export class SyncEngine {
 
     this.record(externalId, {
       ...(await this.entryFor(path, remote, localHash, attachments)),
-      ...sentAttributes(attributes),
+      ...(created.adopted ? {} : sentAttributes(attributes)),
       attachments,
       attachmentStamps,
     });
