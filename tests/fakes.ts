@@ -137,6 +137,12 @@ export class FakeFokus implements FokusPort {
     });
   }
 
+  async tagIdsOf(id: string): Promise<string[]> {
+    const note = this.notes.get(id);
+    if (!note) throw new NoteMissingError(id);
+    return note.tagIds ?? [];
+  }
+
   async create(input: {
     title: string;
     markdown: string;

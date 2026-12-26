@@ -85,6 +85,18 @@ export class ApiFokusPort implements FokusPort {
     return names.length ? await this.tags.resolve(names) : [];
   }
 
+  async tagIdsOf(id: string): Promise<string[]> {
+    try {
+      const { tags } = await this.notes.get(id);
+      return (tags ?? []).map((tag) => (typeof tag === 'string' ? tag : tag._id));
+    } catch (error) {
+      if (error instanceof FokusApiError && error.kind === 'not-found') {
+        throw new NoteMissingError(id);
+      }
+      throw error;
+    }
+  }
+
   async listChangedSince(cursor: string): Promise<RemoteNote[]> {
     // Ascending, so paging by cursor actually advances. Newest-first returned
     // the same page forever and the tail was never seen again.

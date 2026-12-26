@@ -81,6 +81,8 @@ export interface FokusPort {
 
   /** Turn tag names into Fokus tag ids, creating any that do not exist. */
   resolveTags(names: string[]): Promise<string[]>;
+  /** The tags the note carries in Fokus now, whoever set them. */
+  tagIdsOf(id: string): Promise<string[]>;
   /** Find a note already linked to this external id — how a lost mirror recovers. */
   findBySourceOriginalId(sourceOriginalId: string): Promise<RemoteNote | null>;
 

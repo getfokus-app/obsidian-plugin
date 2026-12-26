@@ -551,6 +551,70 @@ describe('SyncEngine — recovery and routing edges', () => {
   });
 
   /**
+   * Bug 214. A push used to state the note's tags and bucket whatever the settings said, so one
+   * keystroke in Obsidian wiped what had been set in Fokus.
+   */
+  describe('what was set in Fokus', () => {
+    const setup = (syncTags: boolean, markdown = '# Title') => {
+      const vault = new FakeVault({ 'Work/note.md': markdown });
+      const fokus = new FakeFokus();
+      const settings = { syncTags, routing: {} as Record<string, string> };
+      let ids = 0;
+      const engine = new SyncEngine({
+        vault,
+        fokus,
+        notify: new FakeNotify(),
+        data: withDefaults(null),
+        scope: () => ({ folders: ['Work'] }),
+        routing: () => settings.routing,
+        syncTags: () => settings.syncTags,
+        now: () => new Date('2026-09-16T12:00:00.000Z'),
+        newId: () => `uid-${++ids}`,
+      });
+      const push = async (edit?: (raw: string) => string) => {
+        if (edit) vault.files['Work/note.md'] = edit(vault.files['Work/note.md']!);
+        const result = await engine.pushFile('Work/note.md');
+        return fokus.notes.get(result.noteId!)!;
+      };
+      return { fokus, settings, push };
+    };
+
+    it('keeps the tags when tag sync is off', async () => {
+      const { push } = setup(false, '# Title\n\n#urgent');
+      const note = await push();
+      note.tagIds = ['set-in-fokus'];
+
+      const after = await push((raw) => `${raw}\n\nEdited.`);
+
+      expect(after.markdown).toContain('Edited.');
+      expect(after.tagIds).toEqual(['set-in-fokus']);
+    });
+
+    it('keeps a tag added in Fokus, and still drops one removed in Obsidian', async () => {
+      const { fokus, push } = setup(true, '# Title\n\n#urgent #work');
+      const note = await push();
+      note.tagIds = [...note.tagIds!, 'set-in-fokus'];
+
+      const after = await push((raw) => raw.replace(' #work', ''));
+
+      expect([...after.tagIds!].sort()).toEqual(
+        [fokus.tagIds.get('urgent')!, 'set-in-fokus'].sort(),
+      );
+    });
+
+    it('keeps the bucket chosen in Fokus when no folder is mapped', async () => {
+      const { push } = setup(true);
+      const note = await push();
+      note.bucketId = 'chosen-in-fokus';
+
+      const after = await push((raw) => `${raw}\n\nEdited.`);
+
+      expect(after.markdown).toContain('Edited.');
+      expect(after.bucketId).toBe('chosen-in-fokus');
+    });
+  });
+
+  /**
    * Obsidian names a duplicate `note copy.md`, and a space sorts before a dot —
    * so resolving this per-file, in walk order, handed the copy the original's
    * note and gave the original a brand-new empty one.

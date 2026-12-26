@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FokusApiError } from '@/api/errors';
 import { ApiFokusPort } from '@/sync/fokus-port';
+import { NoteMissingError } from '@/sync/ports';
 
 /** Tag resolution is exercised in its own tests; here it is out of the way. */
 const noTags = { resolve: async () => [] } as never;
@@ -102,5 +103,27 @@ describe('ApiFokusPort.create', () => {
         sourceOriginalId: 'uid-1',
       }),
     ).rejects.toBe(error);
+  });
+});
+
+describe('ApiFokusPort.tagIdsOf', () => {
+  const port = (get: () => Promise<unknown>) =>
+    new ApiFokusPort({ get } as never, 'src1', noTags, noUploads);
+
+  /** The notes API answers with whole tags; a client may also see bare ids. */
+  it('reads the ids, whether the server sends tags or ids', async () => {
+    const tags = [{ _id: 't1', name: 'work' }, 't2'];
+    await expect(port(async () => ({ ...note('n1'), tags })).tagIdsOf('n1')).resolves.toEqual([
+      't1',
+      't2',
+    ]);
+    await expect(port(async () => note('n1')).tagIdsOf('n1')).resolves.toEqual([]);
+  });
+
+  it('says the note is missing the way an update does', async () => {
+    const gone = port(async () => {
+      throw new FokusApiError('not-found', 404, 'gone');
+    });
+    await expect(gone.tagIdsOf('n1')).rejects.toBeInstanceOf(NoteMissingError);
   });
 });
