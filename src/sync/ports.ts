@@ -50,6 +50,8 @@ export interface RemoteNote {
   updatedAt: string;
   /** The vault file's id — how a pulled note is matched back to a file. */
   sourceOriginalId?: string;
+  /** The note was there already, so a create changed none of its tags or bucket. */
+  adopted?: boolean;
 }
 
 export interface FokusPort {
@@ -81,6 +83,8 @@ export interface FokusPort {
 
   /** Turn tag names into Fokus tag ids, creating any that do not exist. */
   resolveTags(names: string[]): Promise<string[]>;
+  /** The tags and the bucket the note has in Fokus now, whoever set them. */
+  filedAs(id: string): Promise<{ tagIds: string[]; bucketId: string | null }>;
   /** Find a note already linked to this external id — how a lost mirror recovers. */
   findBySourceOriginalId(sourceOriginalId: string): Promise<RemoteNote | null>;
 

@@ -44,6 +44,12 @@ export interface MirrorEntry {
    * re-uploads once and records a stamp.
    */
   attachmentStamps?: Record<string, string>;
+  /**
+   * The tags and the bucket this vault last sent. Both can also be set in Fokus, so a push states
+   * only what changed here since. Absent on entries written by earlier versions.
+   */
+  sentTagIds?: string[];
+  sentBucketId?: string | null;
   status: SyncStatus;
   /** Why a file was refused, when status is not 'synced'. */
   note?: string;

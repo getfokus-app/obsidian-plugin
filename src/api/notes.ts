@@ -9,6 +9,8 @@ export interface FokusNote {
   sourceOriginalId?: string;
   updatedAt: string;
   icon?: string;
+  tags?: Array<string | { _id: string }>;
+  bucket?: string | { _id: string } | null;
   editLock?: { owner: string; label?: string; expiresAt: string };
 }
 

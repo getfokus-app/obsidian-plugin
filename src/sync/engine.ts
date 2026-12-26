@@ -111,9 +111,15 @@ export interface EngineDeps {
 
 /** What a note carries, beyond its body. */
 interface Attributes {
-  tagIds: string[];
-  /** null when no folder maps, so an update actually clears it. */
+  /** Absent while tag sync is off: the note's tags are then not this vault's business. */
+  tagIds?: string[];
+  /** null when no folder maps. */
   bucketId: string | null;
+}
+
+/** What this vault last sent, kept on the mirror entry so an update can state only the changes. */
+function sentAttributes(attributes: Attributes, before?: MirrorEntry) {
+  return { sentTagIds: attributes.tagIds ?? before?.sentTagIds, sentBucketId: attributes.bucketId };
 }
 
 /** Vault embed → uploaded URL, for one note. */
@@ -542,7 +548,6 @@ export class SyncEngine {
   private async signatureFor(path: string, frontmatter: string, body: string): Promise<string> {
     const tagNames = this.deps.syncTags() ? collectTags(frontmatter, body) : [];
     return await this.signature(body, tagNames, {
-      tagIds: [],
       bucketId: bucketForPath(path, this.deps.routing()) ?? null,
     });
   }
@@ -574,7 +579,7 @@ export class SyncEngine {
 
       const tagNames = this.deps.syncTags() ? collectTags(frontmatter, body) : [];
       const attributes: Attributes = {
-        tagIds: await this.deps.fokus.resolveTags(tagNames),
+        ...(this.deps.syncTags() ? { tagIds: await this.deps.fokus.resolveTags(tagNames) } : {}),
         bucketId: bucketForPath(path, this.deps.routing()) ?? null,
       };
 
@@ -644,6 +649,7 @@ export class SyncEngine {
         remoteHash: await sha256(canonicalBody(remote.markdown)),
         lastSyncedAt: this.deps.now().toISOString(),
         status: 'unstable',
+        ...sentAttributes(attributes),
         note: 'Markdown for this note does not settle, so syncing it would rewrite it endlessly.',
       });
       return {
@@ -677,6 +683,7 @@ export class SyncEngine {
     );
     this.record(externalId, {
       ...(await this.entryFor(path, settled, settledHash, attachments)),
+      ...sentAttributes(attributes),
       attachments,
       attachmentStamps,
     });
@@ -754,10 +761,11 @@ export class SyncEngine {
       const updated = await this.deps.fokus.update(existing.id, {
         markdown: toWire(sent, toMap(relinked), isInsideCode(sent)),
         title: this.deps.vault.basename(path),
-        ...attributes,
+        ...(await this.changedAttributes(existing.id, attributes)),
       });
       this.record(externalId, {
         ...(await this.entryFor(path, updated, localHash, relinked)),
+        ...sentAttributes(attributes),
         attachments: relinked,
         attachmentStamps: relinkedStamps,
       });
@@ -804,7 +812,7 @@ export class SyncEngine {
       updated = await this.deps.fokus.update(entry.noteId, {
         markdown: toWire(sent, toMap(attachments), isInsideCode(sent)),
         title: this.deps.vault.basename(path),
-        ...attributes,
+        ...(await this.changedAttributes(entry.noteId, attributes, entry)),
       });
     } catch (error) {
       // The note was deleted in Fokus while the mirror still pointed at it.
@@ -816,10 +824,48 @@ export class SyncEngine {
 
     this.record(externalId, {
       ...(await this.entryFor(path, updated, localHash, attachments)),
+      ...sentAttributes(attributes, entry),
       attachments,
       attachmentStamps,
     });
     return { path, outcome: 'pushed', noteId: updated.id };
+  }
+
+  /**
+   * The tags and bucket this vault changed since it last sent them, and nothing else.
+   *
+   * Both can be set in Fokus too. Stating them whole on every push wiped, with one keystroke in
+   * Obsidian, a tag added in Fokus and a bucket chosen there (#214).
+   */
+  private async changedAttributes(
+    noteId: string,
+    { tagIds, bucketId }: Attributes,
+    entry?: MirrorEntry,
+  ): Promise<{ tagIds?: string[]; bucketId?: string | null }> {
+    const sentTags = entry?.sentTagIds ?? [];
+    const added = tagIds?.filter((id) => !sentTags.includes(id)) ?? [];
+    const removed = tagIds ? sentTags.filter((id) => !tagIds.includes(id)) : [];
+    const sentBucket = entry?.sentBucketId;
+    const rebucketed = bucketId !== (sentBucket ?? null);
+    if (!added.length && !removed.length && !rebucketed) return {};
+
+    const now = await this.deps.fokus.filedAs(noteId);
+    const changed: { tagIds?: string[]; bucketId?: string | null } = {};
+    if (added.length || removed.length) {
+      const kept = now.tagIds.filter((id) => !removed.includes(id));
+      changed.tagIds = [...new Set([...kept, ...added])];
+    }
+    if (rebucketed) {
+      // A folder newly mapped here, or a file moved into one, is this vault's say. Taking a
+      // bucket away is only for the one this vault set, and where what it set is not known (an
+      // older entry, or none) it fills an empty bucket and leaves any other.
+      const mayChange =
+        sentBucket === undefined
+          ? now.bucketId === null
+          : bucketId !== null || now.bucketId === sentBucket;
+      if (mayChange) changed.bucketId = bucketId;
+    }
+    return changed;
   }
 
   /** The id exists in the file but nowhere in Fokus — create against that same id. */
@@ -858,6 +904,7 @@ export class SyncEngine {
 
     this.record(externalId, {
       ...(await this.entryFor(path, remote, localHash, attachments)),
+      ...(created.adopted ? {} : sentAttributes(attributes)),
       attachments,
       attachmentStamps,
     });

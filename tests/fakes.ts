@@ -137,6 +137,12 @@ export class FakeFokus implements FokusPort {
     });
   }
 
+  async filedAs(id: string): Promise<{ tagIds: string[]; bucketId: string | null }> {
+    const note = this.notes.get(id);
+    if (!note) throw new NoteMissingError(id);
+    return { tagIds: note.tagIds ?? [], bucketId: note.bucketId ?? null };
+  }
+
   async create(input: {
     title: string;
     markdown: string;
@@ -148,7 +154,7 @@ export class FakeFokus implements FokusPort {
     // note that owns it. The real duplicate/409 handling lives in the port and
     // is tested against it directly.
     for (const note of this.notes.values()) {
-      if (note.sourceOriginalId === input.sourceOriginalId) return { ...note };
+      if (note.sourceOriginalId === input.sourceOriginalId) return { ...note, adopted: true };
     }
     this.creates++;
     const note = {
