@@ -10,12 +10,8 @@ import { VaultPort } from './ports';
  * `processFrontMatter` round-trips the YAML properly instead of regex-editing
  * someone's document.
  *
- * What that does NOT give you is freshness: `process` hands the callback the
- * current contents so you can merge, and this one returns a string computed
- * earlier. The pull side does not merge either — it writes the remote body
- * whole — so an edit landing between the read and the write is still lost. The
- * window is one round trip, and the edit-lock plus the conflict copy are what
- * keep the consequences recoverable rather than silent.
+ * `process` hands the callback the current contents, so a write that names what it read is
+ * dropped when the file has changed since.
  */
 export class ObsidianVaultPort implements VaultPort {
   constructor(private app: App) {}
@@ -32,8 +28,13 @@ export class ObsidianVaultPort implements VaultPort {
     return this.app.vault.getFileByPath(path) !== null;
   }
 
-  async write(path: string, contents: string): Promise<void> {
-    await this.app.vault.process(this.requireFile(path), () => contents);
+  async write(path: string, contents: string, expected?: string): Promise<boolean> {
+    let written = false;
+    await this.app.vault.process(this.requireFile(path), (current) => {
+      written = expected === undefined || current === expected;
+      return written ? contents : current;
+    });
+    return written;
   }
 
   /** `process` can only modify; a new file needs `create`. */

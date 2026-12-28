@@ -616,6 +616,24 @@ describe('attachment failure and staleness', () => {
     expect(fokus.uploads.map((u) => u.filename)).toEqual(['a.png', 'b.png']);
   });
 
+  /** #219: a file Fokus refuses is refused again, so it is not sent again until it changes. */
+  it('does not retry a file that Fokus refused until the file changes', async () => {
+    const vault = oneImage();
+    const fokus = new FakeFokus();
+    fokus.uploadFailures = [new FokusApiError('server', 413, 'File too large')];
+    const data = withDefaults(null);
+    const engine = build(vault, fokus, data);
+
+    await engine.pushFile('Work/note.md');
+    expect((await engine.pushFile('Work/note.md')).outcome).toBe('unchanged');
+    expect(fokus.uploads).toHaveLength(1);
+
+    const image = Object.keys(vault.binaries)[0]!;
+    vault.replaceBinary(image, new Uint8Array([1, 2]).buffer);
+    await engine.pushFile('Work/note.md');
+    expect(fokus.uploads).toHaveLength(2);
+  });
+
   /** The engine must not keep announcing the same failure every 60 seconds. */
   it('reports a failing upload once, not on every sync', async () => {
     const vault = oneImage();

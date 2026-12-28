@@ -13,6 +13,7 @@ import { FokusSettingTab } from '@/settings/settings-tab';
 import { OPT_OUT_KEY, isPathInScope } from '@/settings/scope';
 import { PushResult, SyncEngine } from '@/sync/engine';
 import { ApiFokusPort } from '@/sync/fokus-port';
+import { connectionState, once } from '@/sync/connection';
 import { PluginData, mirrorBelongsElsewhere, withDefaults } from '@/sync/state';
 import { ObsidianVaultPort } from '@/sync/vault-port';
 import { ConfirmModal } from '@/ui/confirm-modal';
@@ -58,6 +59,11 @@ export default class FokusSyncPlugin extends Plugin {
   private sleepTimers = new Set<number>();
   private statusBar?: SyncStatusBar;
   private sourceId?: string;
+  private source?: ObsidianSourceApi;
+  /** Said once, not on every pull, until the token works again. */
+  private readonly tokenRefused = once(() => {
+    new Notice('Your Fokus token was rejected. Create a new one and paste it in settings.');
+  });
 
   async onload(): Promise<void> {
     // One read: the token lives alongside the rest of the plugin data, so
@@ -148,15 +154,19 @@ export default class FokusSyncPlugin extends Plugin {
     // NOT awaited: connect() makes two network calls with no timeout, and
     // Obsidian awaits each plugin's onload in turn — on a captive portal this
     // stalled startup for the length of a TCP timeout.
-    if (this.token) {
+    if (this.token && !this.data.disconnected) {
       this.app.workspace.onLayoutReady(() => {
-        void this.connect().catch(() => {
+        void this.connect().catch((error: unknown) => {
           // Opening the vault offline left the plugin inert until the user went
           // into settings, with a queue sitting untouched.
           this.statusBar?.error('not connected');
+          // A wrong or expired token is said out loud, not only in the status bar
+          this.reportFailure(error);
           this.registerInterval(
             window.setInterval(() => {
-              if (!this.engine && !this.unloaded) void this.connect().catch(() => {});
+              if (!this.engine && !this.unloaded && !this.data.disconnected) {
+                void this.connect().catch(() => {});
+              }
             }, RECONNECT_MS),
           );
         });
@@ -219,7 +229,8 @@ export default class FokusSyncPlugin extends Plugin {
     }
     this.data.workspaceId = workspace._id;
 
-    const status = await new ObsidianSourceApi(client).connect({
+    this.source = new ObsidianSourceApi(client);
+    const status = await this.source.connect({
       vaultId: this.data.vaultId!,
       name: this.app.vault.getName(),
       // Obsidian's own Platform, not process.platform: `process` is a Node
@@ -238,8 +249,10 @@ export default class FokusSyncPlugin extends Plugin {
     // Turning tag sync off in Fokus had no effect: the flag was read off the
     // wire and then ignored.
     this.data.syncTags = status.syncTags !== false;
+    this.data.disconnected = false;
     await this.saveData(this.data);
     this.connected = true;
+    this.tokenRefused.reset();
 
     const notes = new NotesApi(client);
     const tags = new TagsApi(client);
@@ -362,6 +375,8 @@ export default class FokusSyncPlugin extends Plugin {
     // the conflict row was unreachable in the common case — the 2.5s debounce
     // beats a 60s poll almost every time.
     await this.pull();
+    // The pull may have found that Fokus disconnected this vault
+    if (!this.engine) return;
 
     this.flushing = true;
     try {
@@ -422,7 +437,9 @@ export default class FokusSyncPlugin extends Plugin {
 
     this.pulling = true;
     try {
+      if (!(await this.followConnection())) return;
       const results = await this.engine.pull();
+      this.tokenRefused.reset();
       await this.saveData(this.data);
 
       const conflicts = results.filter((r) => r.outcome === 'conflict');
@@ -443,6 +460,29 @@ export default class FokusSyncPlugin extends Plugin {
     } finally {
       this.pulling = false;
     }
+  }
+
+  /**
+   * Takes the connection's settings from Fokus, and stops syncing when it was disconnected
+   * there. The queue is kept, and Connect in the settings links the vault again.
+   */
+  private async followConnection(): Promise<boolean> {
+    const state = connectionState(await this.source!.status(), this.data.vaultId!);
+    if (state) {
+      this.data.folderMappings = state.folderMappings;
+      this.data.syncTags = state.syncTags;
+      return true;
+    }
+
+    this.engine = undefined;
+    this.connected = false;
+    this.data.disconnected = true;
+    await this.saveData(this.data);
+    this.statusBar?.error('disconnected');
+    new Notice(
+      'This vault was disconnected in Fokus, so syncing has stopped. Connect again in the plugin settings.',
+    );
+    return false;
   }
 
   /** Run whatever is queued right now, without waiting for the quiet timer. */
@@ -580,7 +620,7 @@ export default class FokusSyncPlugin extends Plugin {
       }
       if (error.kind === 'unauthorized') {
         this.statusBar?.error('token expired');
-        new Notice('Your Fokus token was rejected. Create a new one and paste it in settings.');
+        this.tokenRefused.fire();
         return;
       }
       this.statusBar?.error(error.kind);

@@ -32,10 +32,12 @@ export class FakeVault implements VaultPort {
    * Creating on demand here is what let a conflict copy — which is always a new
    * file — look writable in tests while throwing in the real plugin.
    */
-  async write(path: string, contents: string): Promise<void> {
+  async write(path: string, contents: string, expected?: string): Promise<boolean> {
     if (!(path in this.files)) throw new Error(`File is no longer in the vault: ${path}`);
+    if (expected !== undefined && this.files[path] !== expected) return false;
     this.writes++;
     this.files[path] = contents;
+    return true;
   }
 
   async create(path: string, contents: string): Promise<void> {

@@ -46,6 +46,8 @@ export type PullOutcome =
   | 'skipped-out-of-scope'
   | 'skipped-opted-out'
   | 'skipped-missing'
+  /** Typed into while the pull was writing it; met again at the next one. */
+  | 'skipped-busy'
   | 'error';
 
 export interface PullResult {
@@ -259,7 +261,7 @@ export class SyncEngine {
     for (const embed of findEmbeds(body, isInsideCode(body))) {
       const resolved = this.deps.vault.resolveLink(embed.target, path);
       if (!resolved) continue;
-      if (!known[embed.raw]) return true;
+      // A stamp with no URL is a file Fokus refused: nothing is pending until it changes
       if (stamps[embed.raw] !== (await this.stampFor(resolved))) return true;
     }
     return false;
@@ -284,8 +286,9 @@ export class SyncEngine {
       if (!resolved) continue;
 
       const stamp = await this.stampFor(resolved);
-      // Re-upload when the bytes behind an unchanged name have changed.
-      if (map[embed.raw] && stamps[embed.raw] === stamp) continue;
+      // Re-upload when the bytes behind an unchanged name have changed. The same bytes
+      // are not sent again, whether they are up already or were refused.
+      if (stamps[embed.raw] === stamp) continue;
 
       try {
         await this.deps.throttleUpload?.();
@@ -320,13 +323,19 @@ export class SyncEngine {
           throw error;
         }
         // Anything else is specific to this file. It degrades to literal text in
-        // Fokus and is retried on the next sync (see `hasPendingUploads`).
+        // Fokus and is retried on the next sync (see `hasPendingUploads`), unless the
+        // file itself was refused (too large, wrong type): it would be refused again.
+        const refused =
+          error instanceof FokusApiError && [400, 413, 415, 422].includes(error.status);
+        if (refused) stamps[embed.raw] = stamp;
         // Reported rather than swallowed — silently dropping an attachment means
         // the user only finds out by noticing a missing image later, if at all.
         if (!this.warnedUploads.has(`${path}\u0000${embed.raw}`)) {
           this.warnedUploads.add(`${path}\u0000${embed.raw}`);
           this.deps.notify.warn(
-            `Could not upload ${embed.target}: ${describe(error)}. It will be retried.`,
+            `Could not upload ${embed.target}: ${describe(error)}. ${
+              refused ? 'Replace the file to try again.' : 'It will be retried.'
+            }`,
           );
         }
         continue;
@@ -384,6 +393,7 @@ export class SyncEngine {
     const results: PullResult[] = [];
     let at = cursor;
     let furthestClean = cursor;
+    let heldAt: string | undefined;
 
     // Paged ascending, and driven by progress rather than by a page size the
     // engine cannot actually see — the port chooses that, and comparing against
@@ -405,7 +415,8 @@ export class SyncEngine {
         // The cursor only moves past notes that were actually dealt with; a
         // note that errored must come round again rather than be skipped once
         // the overlap lapses.
-        if (result.outcome !== 'error' && remote.updatedAt > furthestClean) {
+        if (result.outcome === 'skipped-busy') heldAt ??= remote.updatedAt;
+        if (result.outcome !== 'error' && !heldAt && remote.updatedAt > furthestClean) {
           furthestClean = remote.updatedAt;
         }
         if (remote.updatedAt > at) at = remote.updatedAt;
@@ -473,7 +484,11 @@ export class SyncEngine {
 
       if (localChanged) return await this.writeConflict(entry, externalId, remote, remoteBody);
 
-      await this.deps.vault.write(entry.path, reassemble(frontmatter, remoteBody));
+      // Typed into since it was read: left alone, and met again at the next pull as a
+      // change on both sides
+      if (!(await this.deps.vault.write(entry.path, reassemble(frontmatter, remoteBody), raw))) {
+        return { noteId: remote.id, path: entry.path, outcome: 'skipped-busy' };
+      }
       this.record(externalId, {
         ...entry,
         localHash: await this.signatureFor(entry.path, frontmatter, remoteBody),
@@ -760,7 +775,6 @@ export class SyncEngine {
       );
       const updated = await this.deps.fokus.update(existing.id, {
         markdown: toWire(sent, toMap(relinked), isInsideCode(sent)),
-        title: this.deps.vault.basename(path),
         ...(await this.changedAttributes(existing.id, attributes)),
       });
       this.record(externalId, {
@@ -811,15 +825,24 @@ export class SyncEngine {
     try {
       updated = await this.deps.fokus.update(entry.noteId, {
         markdown: toWire(sent, toMap(attachments), isInsideCode(sent)),
-        title: this.deps.vault.basename(path),
+        // Only a renamed file renames the note: sent every time, the file name wrote over
+        // a title given in Fokus
+        ...(this.deps.vault.basename(path) !== this.deps.vault.basename(entry.path)
+          ? { title: this.deps.vault.basename(path) }
+          : {}),
         ...(await this.changedAttributes(entry.noteId, attributes, entry)),
       });
     } catch (error) {
       // The note was deleted in Fokus while the mirror still pointed at it.
       // Without this the file errored on every sync from then on, for good.
       if (!(error instanceof NoteMissingError)) throw error;
+      // Deleted in Fokus stays deleted: the file is kept and stops syncing
       delete this.deps.data.entries[externalId];
-      return await this.adoptExisting(path, externalId, sent, localHash, attributes);
+      await this.deps.vault.setFrontmatterKey(path, OPT_OUT_KEY, 'false');
+      this.deps.notify.warn(
+        `${this.deps.vault.basename(path)} was deleted in Fokus. The file stays here and no longer syncs.`,
+      );
+      return { path, outcome: 'skipped-opted-out' };
     }
 
     this.record(externalId, {

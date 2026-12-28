@@ -99,6 +99,8 @@ export interface PluginData {
   folderMappings?: Record<string, string>;
   /** Mirrors the connection's setting; false stops tags being sent at all. */
   syncTags?: boolean;
+  /** Disconnected in Fokus: stays stopped, also after a restart, until Connect is pressed. */
+  disconnected?: boolean;
   /** Where the incremental pull last got to. */
   pullCursor?: string;
   /** Keyed by `fokus-id`, never by path — paths change, ids do not. */

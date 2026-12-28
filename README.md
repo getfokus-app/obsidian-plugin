@@ -130,6 +130,15 @@ can vanish for reasons that are not a decision to delete anything — a move out
 a synced folder, a vault-sync hiccup, a stray keystroke — and acting on that is
 not recoverable. Put the file back with its `fokus-id` intact and it re-links.
 
+Deleting a note in Fokus keeps the file. The next time you edit it, the plugin
+tells you and sets `fokus-sync: false` on it, so the note does not come back.
+Remove that line to create it in Fokus again.
+
+A title you change in Fokus stays until you rename the file.
+
+Disconnecting in Fokus stops the sync. **Connect** in the plugin settings links
+the vault and its notes again.
+
 ## ⌨️ Commands
 
 - **Sync now** — push whatever is currently queued.

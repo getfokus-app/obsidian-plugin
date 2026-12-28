@@ -41,9 +41,11 @@ export class NodeVaultPort implements VaultPort {
   }
 
   /** Overwrite only, matching Obsidian's `vault.process`. */
-  async write(path: string, contents: string): Promise<void> {
+  async write(path: string, contents: string, expected?: string): Promise<boolean> {
+    if (expected !== undefined && (await this.read(path)) !== expected) return false;
     if (!(await this.exists(path))) throw new Error(`File is no longer in the vault: ${path}`);
     await writeFile(join(this.root, path), contents, 'utf8');
+    return true;
   }
 
   async create(path: string, contents: string): Promise<void> {
