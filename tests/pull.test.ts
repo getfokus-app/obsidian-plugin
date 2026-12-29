@@ -466,3 +466,41 @@ describe('SyncEngine — pull edges', () => {
     expect(data.pullCursor).toBe(new Date(-CURSOR_OVERLAP_MS).toISOString());
   });
 });
+
+describe('SyncEngine — a keystroke while a pull is on its way (#219)', () => {
+  it('is not overwritten', async () => {
+    const vault = new FakeVault({ 'Work/note.md': '# Title' });
+    const fokus = new FakeFokus();
+    const data = withDefaults(null);
+    let ids = 0;
+    const engine = new SyncEngine({
+      vault,
+      fokus,
+      notify: new FakeNotify(),
+      data,
+      scope: () => ({ folders: ['Work'] }),
+      routing: () => ({}),
+      syncTags: () => true,
+      now: () => new Date('2026-09-17T10:00:00.000Z'),
+      newId: () => `uid-${++ids}`,
+    });
+    const first = await engine.pushFile('Work/note.md');
+    await fokus.update(first.noteId!, { markdown: '# From Fokus' });
+
+    // The user types between the pull's read of the file and its write
+    const read = vault.read.bind(vault);
+    vault.read = async (path) => {
+      const before = await read(path);
+      vault.files[path] = `${before}\n\ntyped just now`;
+      vault.read = read;
+      return before;
+    };
+    await engine.pull();
+    expect(vault.files['Work/note.md']).toContain('typed just now');
+
+    // Both versions are kept at the next pull, as for any change on both sides
+    const results = await engine.pull();
+    expect(results.map((r) => r.outcome)).toContain('conflict');
+    expect(vault.files['Work/note.md']).toContain('typed just now');
+  });
+});

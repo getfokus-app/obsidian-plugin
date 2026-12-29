@@ -17,8 +17,10 @@ export interface VaultPort {
    * throws on a missing path — the fakes match that deliberately, because a
    * fake that silently created files hid a conflict copy being impossible to
    * write, and the Fokus version being destroyed instead.
+   *
+   * With `expected`, nothing is written unless the file still reads so; false says so.
    */
-  write(path: string, contents: string): Promise<void>;
+  write(path: string, contents: string, expected?: string): Promise<boolean>;
   /** Create a new file. Fails if something is already there. */
   create(path: string, contents: string): Promise<void>;
   /** Raw bytes of an attachment. */

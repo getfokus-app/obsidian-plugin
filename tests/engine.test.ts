@@ -499,25 +499,45 @@ describe('SyncEngine — recovery and routing edges', () => {
     });
   };
 
-  /**
-   * A note deleted in Fokus left the mirror pointing at nothing, and the file
-   * then errored on every sync from then on — permanently, with no way back.
-   */
-  it('re-creates the note when it has been deleted in Fokus', async () => {
+  /** #216: deleted in Fokus means deleted. The file stays and stops syncing. */
+  it('does not bring back a note that was deleted in Fokus', async () => {
     const vault = new FakeVault({ 'Work/note.md': '# Title' });
     const fokus = new FakeFokus();
     const data = withDefaults(null);
     const engine = build(vault, fokus, data);
-    const first = await engine.pushFile('Work/note.md');
+    await engine.pushFile('Work/note.md');
 
     fokus.notes.clear();
     const { frontmatter } = splitFrontmatter(vault.files['Work/note.md']!);
     vault.files['Work/note.md'] = `---\n${frontmatter}\n---\n\n# Title\n\nEdited.`;
     const result = await engine.pushFile('Work/note.md');
 
-    expect(result.outcome).toBe('adopted');
-    expect(result.noteId).not.toBe(first.noteId);
-    expect(fokus.notes.size).toBe(1);
+    expect(result.outcome).toBe('skipped-opted-out');
+    expect(fokus.notes.size).toBe(0);
+    expect(vault.files['Work/note.md']).toContain('Edited.');
+    expect(Object.keys(data.entries)).toEqual([]);
+    expect((await engine.pushFile('Work/note.md')).outcome).toBe('skipped-opted-out');
+    expect(fokus.notes.size).toBe(0);
+  });
+
+  /** #215: the file name is the title only while the file is what renamed it. */
+  it('leaves a title changed in Fokus alone when only the body changes', async () => {
+    const vault = new FakeVault({ 'Work/note.md': '# Title' });
+    const fokus = new FakeFokus();
+    const data = withDefaults(null);
+    const engine = build(vault, fokus, data);
+    const first = await engine.pushFile('Work/note.md');
+    fokus.notes.get(first.noteId!)!.title = 'Named in Fokus';
+
+    vault.files['Work/note.md'] += '\n\nMore.';
+    await engine.pushFile('Work/note.md');
+    expect(fokus.notes.get(first.noteId!)!.title).toBe('Named in Fokus');
+
+    // Also after the mirror is lost
+    delete data.entries[Object.keys(data.entries)[0]!];
+    vault.files['Work/note.md'] += '\n\nEven more.';
+    await engine.pushFile('Work/note.md');
+    expect(fokus.notes.get(first.noteId!)!.title).toBe('Named in Fokus');
   });
 
   /**
