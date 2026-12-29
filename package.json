@@ -1,6 +1,6 @@
 {
   "name": "fokus-sync",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Two-way sync between an Obsidian vault and Fokus notes.",
   "main": "main.js",
   "private": true,
