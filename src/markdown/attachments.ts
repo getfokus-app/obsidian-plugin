@@ -45,13 +45,13 @@ export function findEmbeds(body: string, isCode: (index: number) => boolean): Em
   const found: Embed[] = [];
 
   for (const match of (body ?? '').matchAll(WIKI_EMBED)) {
-    if (isCode(match.index!)) continue;
-    const target = match[1]!.trim();
+    if (isCode(match.index)) continue;
+    const target = match[1].trim();
     if (UPLOADABLE.test(target)) found.push({ raw: match[0], target, alt: match[2]?.trim() });
   }
 
   for (const match of (body ?? '').matchAll(MD_EMBED)) {
-    if (isCode(match.index!)) continue;
+    if (isCode(match.index)) continue;
     const target = decodeTarget((match[2] ?? match[3] ?? '').trim());
     // Already a URL — it is somebody else's image, not a vault file.
     if (!target || /^[a-z]+:\/\//i.test(target) || /^data:/i.test(target)) continue;
@@ -85,10 +85,10 @@ export function toWire(
   for (const pattern of [WIKI_EMBED, MD_EMBED]) {
     for (const match of source.matchAll(pattern)) {
       const url = urls.get(match[0]);
-      if (!url || isCode(match.index!)) continue;
+      if (!url || isCode(match.index)) continue;
       spans.push({
-        start: match.index!,
-        end: match.index! + match[0].length,
+        start: match.index,
+        end: match.index + match[0].length,
         text: renderImage(altOf(match[0]), url),
       });
     }
@@ -135,7 +135,7 @@ function renderImage(alt: string, url: string): string {
 /** The alt text a wiki embed carries, or the bare filename as a fallback. */
 function altOf(raw: string): string {
   const wiki = /^!\[\[([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]$/.exec(raw);
-  if (wiki) return (wiki[2] ?? wiki[1]!.split('/').pop() ?? '').trim();
+  if (wiki) return (wiki[2] ?? wiki[1].split('/').pop() ?? '').trim();
 
   const md = /^!\[([^\]\n]*)\]/.exec(raw);
   return md?.[1]?.trim() ?? '';

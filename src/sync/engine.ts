@@ -196,7 +196,7 @@ export class SyncEngine {
       const keeper =
         known && claimants.includes(known)
           ? known
-          : [...claimants].sort((a, b) => a.length - b.length || a.localeCompare(b))[0]!;
+          : [...claimants].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
 
       for (const path of claimants) {
         if (path === keeper) continue;
@@ -220,11 +220,11 @@ export class SyncEngine {
    */
   async forgetPath(path: string): Promise<'unlinked' | 'not-linked'> {
     const externalId = Object.keys(this.deps.data.entries).find(
-      (id) => this.deps.data.entries[id]!.path === path,
+      (id) => this.deps.data.entries[id].path === path,
     );
     if (!externalId) return 'not-linked';
 
-    const entry = this.deps.data.entries[externalId]!;
+    const entry = this.deps.data.entries[externalId];
     delete this.deps.data.entries[externalId];
     await this.deps.fokus.unlock(entry.noteId).catch(() => undefined);
 

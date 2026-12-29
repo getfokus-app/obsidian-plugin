@@ -83,7 +83,7 @@ export class FokusClient {
     if (response.status >= 400) {
       const kind = classify(response.status, body);
       const message = Array.isArray(body?.message)
-        ? (body!.message as string[]).join(', ')
+        ? body.message.join(', ')
         : String(body?.message ?? `HTTP ${response.status}`);
       throw new FokusApiError(kind, response.status, message, body);
     }

@@ -307,7 +307,7 @@ export default class FokusSyncPlugin extends Plugin {
    * file on every save is exactly what this change removes.
    */
   async saveData(data: unknown): Promise<void> {
-    await super.saveData(data as object);
+    await super.saveData(data);
   }
 
   /**
@@ -336,7 +336,7 @@ export default class FokusSyncPlugin extends Plugin {
   }
 
   private async keepOutOfSync(file: TFile): Promise<void> {
-    await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       frontmatter[OPT_OUT_KEY] = false;
     });
     new Notice(`${file.basename} stays out of sync. Its Fokus note is left as it is.`);
@@ -449,7 +449,7 @@ export default class FokusSyncPlugin extends Plugin {
       if (failures.length) {
         // Pull failures used to be filtered out entirely: no notice, no status
         // change, nothing — while the note quietly stopped coming down.
-        this.reportFailure(failures[0]!.error ?? new Error(failures[0]!.detail ?? 'pull failed'));
+        this.reportFailure(failures[0].error ?? new Error(failures[0].detail ?? 'pull failed'));
       } else if (conflicts.length) {
         this.statusBar?.error(`${conflicts.length} conflict(s)`);
       } else if (pulled.length) {
@@ -573,7 +573,7 @@ export default class FokusSyncPlugin extends Plugin {
     if (failures.length) {
       // Report the first failure properly rather than a count: the response to
       // a paywall, a revoked token and a dropped connection are all different.
-      this.reportFailure(failures[0]!.error ?? new Error(failures[0]!.detail ?? 'sync failed'));
+      this.reportFailure(failures[0].error ?? new Error(failures[0].detail ?? 'sync failed'));
       if (failures.length > 1) new Notice(`${failures.length} notes failed to sync.`);
       return;
     }

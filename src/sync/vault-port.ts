@@ -43,9 +43,12 @@ export class ObsidianVaultPort implements VaultPort {
   }
 
   async setFrontmatterKey(path: string, key: string, value: string): Promise<void> {
-    await this.app.fileManager.processFrontMatter(this.requireFile(path), (frontmatter) => {
-      frontmatter[key] = value;
-    });
+    await this.app.fileManager.processFrontMatter(
+      this.requireFile(path),
+      (frontmatter: Record<string, unknown>) => {
+        frontmatter[key] = value;
+      },
+    );
   }
 
   async readBinary(path: string): Promise<ArrayBuffer> {

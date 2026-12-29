@@ -119,7 +119,7 @@ export function extractInlineTags(body: string): string[] {
   const found = new Set<string>();
 
   for (const match of withoutCode(body).matchAll(TAG)) {
-    const tag = normalizeTag(match[2]!);
+    const tag = normalizeTag(match[2]);
     if (tag) found.add(tag);
   }
 
@@ -153,7 +153,7 @@ export function extractFrontmatterTags(frontmatter: string): string[] {
  */
 function splitInlineValue(value: string): string[] {
   const bracketed = /^\[([^\]]*)\]/.exec(value.trim());
-  const inner = bracketed ? bracketed[1]! : value.replace(/(^|\s)#.*$/, '');
+  const inner = bracketed ? bracketed[1] : value.replace(/(^|\s)#.*$/, '');
   return inner.split(',');
 }
 

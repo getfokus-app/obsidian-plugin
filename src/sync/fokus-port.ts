@@ -136,7 +136,7 @@ export class ApiFokusPort implements FokusPort {
       },
       limit: 1,
     });
-    return found.length ? toRemote(found[0]!) : null;
+    return found.length ? toRemote(found[0]) : null;
   }
 }
 

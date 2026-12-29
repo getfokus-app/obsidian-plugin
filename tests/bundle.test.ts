@@ -115,6 +115,18 @@ describe('release metadata', () => {
     expect(manifest.description.endsWith('.')).toBe(true);
   });
 
+  /** Obsidian downloads these by name and ignores anything else in a release. */
+  it('releases exactly the files Obsidian installs, with a provenance attestation', () => {
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+    const attached = /gh release create[\s\S]*?--generate-notes \\\n\s*(.+)/.exec(workflow)?.[1];
+
+    expect(attached?.trim().split(/\s+/)).toEqual(['main.js', 'manifest.json']);
+    expect(workflow).toContain('actions/attest-build-provenance@');
+    expect(workflow).toContain('attestations: write');
+    expect(workflow).toContain('id-token: write');
+    expect(existsSync('styles.css')).toBe(false);
+  });
+
   /**
    * 1.11.4 is where `SecretStorage.setSecret`/`getSecret` land. Declaring less
    * than that would let the plugin install on a build with no keychain, where

@@ -43,7 +43,7 @@ export async function obsidianTransport(request: HttpRequest): Promise<HttpRespo
     url: request.url,
     method: request.method,
     headers: request.headers,
-    body: request.body as string | ArrayBuffer | undefined,
+    body: request.body,
     // We classify failures ourselves; the default throws away the body, which is
     // where noteId, lockedBy and unrepresentable live.
     throw: false,

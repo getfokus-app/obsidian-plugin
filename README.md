@@ -39,6 +39,9 @@ Endpoints used: `/v1/notes` (note content), `/v1/uploads` (embedded images),
 vault registration and its folder settings). Nothing else leaves the vault, and
 there is no telemetry.
 
+The plugin lists the markdown files in your vault to find the ones inside the
+folders you chose. Notes outside those folders are not sent.
+
 Your access token goes into Obsidian's secret storage, which is the operating
 system's keychain — macOS Keychain, Windows DPAPI, libsecret on Linux. Only the
 name of the entry is written to `.obsidian/plugins/fokus-sync/data.json`, so the

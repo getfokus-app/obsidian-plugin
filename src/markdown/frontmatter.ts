@@ -53,12 +53,12 @@ export function readScalar(frontmatter: string, key: string): string | undefined
   const line = new RegExp(`^${escaped}\\s*:\\s*(.*)$`, 'm').exec(frontmatter ?? '');
   if (!line) return undefined;
 
-  const raw = line[1]!.trim();
+  const raw = line[1].trim();
   if (!raw || raw === '|' || raw === '>') return undefined;
 
   // strip a single layer of matching quotes
   const unquoted = /^(['"])([\s\S]*)\1$/.exec(raw);
-  return (unquoted ? unquoted[2]! : raw).trim() || undefined;
+  return (unquoted ? unquoted[2] : raw).trim() || undefined;
 }
 
 /** Whether `key` is in the frontmatter with no value at all, as `key:` alone on its line. */
